@@ -170,6 +170,7 @@ interface AppState {
     title?: string | null,
     entryId?: number | null,
     episode?: number | null,
+    direct?: boolean,
   ) => Promise<boolean>;
   playerStop: () => Promise<void>;
 }
@@ -191,6 +192,7 @@ const SETTING_KEY_MAP: Record<string, string> = {
   audioLang: "audio_lang",
   subLang: "sub_lang",
   timeZone: "time_zone",
+  addonUrls: "addon_urls",
 };
 
 const ANILIST_FIELDS = [
@@ -379,6 +381,7 @@ export const useStore = create<AppState>((set, get) => ({
     parsed.deleteAfterWatch = s.delete_after_watch === true;
     parsed.audioLang = (s.audio_lang as string) ?? "";
     parsed.subLang = (s.sub_lang as string) ?? "";
+    parsed.addonUrls = Array.isArray(s.addon_urls) ? (s.addon_urls as string[]) : [];
     const storedZone = s.time_zone as string | undefined;
     parsed.timeZone =
       storedZone && isValidTimeZone(storedZone)
@@ -699,7 +702,7 @@ export const useStore = create<AppState>((set, get) => ({
   patchPlayer: (patch) => {
     set((s) => ({ player: { ...s.player, ...patch } }));
   },
-  playerPlay: async (source, title, entryId, episode) => {
+  playerPlay: async (source, title, entryId, episode, direct) => {
     set((s) => ({
       player: {
         ...s.player,
@@ -712,7 +715,7 @@ export const useStore = create<AppState>((set, get) => ({
       },
     }));
     try {
-      await api.playerOpen(source, title ?? null, entryId ?? null, episode ?? null);
+      await api.playerOpen(source, title ?? null, entryId ?? null, episode ?? null, direct);
       set((s) => ({ player: { ...s.player, resolving: false } }));
       return true;
     } catch (e) {

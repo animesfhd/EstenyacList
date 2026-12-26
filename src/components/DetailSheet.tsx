@@ -9,6 +9,7 @@ import {
 } from "../lib/types";
 import type { EntryView, NekoGroup, ReleaseRow } from "../lib/types";
 import { useStore } from "../store";
+import { AddonEpisodes } from "./AddonEpisodes";
 import { ChipsInput } from "./ChipsInput";
 import { Cover } from "./Cover";
 import { GroupPicker } from "./GroupPicker";
@@ -67,6 +68,8 @@ export function DetailSheet() {
   const removeEntryLocal = useStore((s) => s.removeEntryLocal);
   const loadSchedule = useStore((s) => s.loadSchedule);
   const timeZone = useStore((s) => s.settings.timeZone ?? DEFAULT_TIME_ZONE);
+
+  const addonUrls = useStore((s) => s.settings.addonUrls);
 
   const [entry, setEntry] = useState<EntryView | null>(null);
   const [loading, setLoading] = useState(false);
@@ -252,6 +255,13 @@ export function DetailSheet() {
       .getState()
       .playerPlay(magnet, entry?.title ?? null, entry?.id ?? null, episode);
     // the player bar sits below the sheet, so a successful play should reveal it
+    if (ok) closeSheet();
+  };
+
+  const playDirect = async (url: string, episode: number | null) => {
+    const ok = await useStore
+      .getState()
+      .playerPlay(url, entry?.title ?? null, entry?.id ?? null, episode, true);
     if (ok) closeSheet();
   };
 
@@ -519,6 +529,14 @@ export function DetailSheet() {
 
             {!manga && (
               <>
+                {!!addonUrls?.length && (
+                  <Section label="watch from addons">
+                    {addonUrls.map((base) => (
+                      <AddonEpisodes key={base} base={base} entry={entry} onPlay={playDirect} />
+                    ))}
+                  </Section>
+                )}
+
                 <Section label="preferred fansub groups (nekoBT)">
                   <GroupPicker
                     includeIds={mediaGroups[0]}

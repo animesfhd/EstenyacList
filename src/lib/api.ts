@@ -111,6 +111,8 @@ export const api = {
   setQualityPrefs: (anilistId: number, patterns: string[]) =>
     invoke<void>("set_quality_prefs", { anilistId, patterns }),
 
+  addonGet: <T>(url: string) => invoke<T>("addon_get", { url }),
+
   checkMpv: () => invoke<string>("check_mpv"),
 
   playerOpen: (
@@ -118,7 +120,8 @@ export const api = {
     title?: string | null,
     entryId?: number | null,
     episode?: number | null,
-  ) => invoke<void>("player_open", { source, title, entryId, episode }),
+    direct = false,
+  ) => invoke<void>("player_open", { source, title, entryId, episode, direct }),
   playerAvailable: () => invoke<boolean>("player_available"),
   playerTogglePause: () => invoke<void>("player_toggle_pause"),
   playerSetPaused: (paused: boolean) =>

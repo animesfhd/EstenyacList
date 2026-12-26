@@ -128,6 +128,7 @@ pub fn run() {
             commands::clear_image_cache,
             commands::redownload_covers,
             commands::open_url,
+            commands::addon_get,
             player::player_open,
             player::player_available,
             player::player_toggle_pause,

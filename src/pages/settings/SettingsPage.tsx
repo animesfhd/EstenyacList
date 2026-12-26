@@ -1,16 +1,18 @@
 import { useState } from "react";
 import { AboutSection } from "./AboutSection";
+import { AddonsSection } from "./AddonsSection";
 import { DataSection } from "./DataSection";
 import { GeneralSection } from "./GeneralSection";
 import { SyncSection } from "./SyncSection";
 import { TrackersSection } from "./TrackersSection";
 
-type SectionId = "general" | "sync" | "trackers" | "data" | "about";
+type SectionId = "general" | "sync" | "trackers" | "addons" | "data" | "about";
 
 const SECTIONS: { id: SectionId; label: string; sub: string }[] = [
   { id: "general", label: "General", sub: "appearance · timezone · playback" },
   { id: "sync", label: "AniList", sub: "account · sync" },
   { id: "trackers", label: "Releases", sub: "trackers · filters" },
+  { id: "addons", label: "Addons", sub: "stremio · direct streams" },
   { id: "data", label: "Data", sub: "import · backups · covers" },
   { id: "about", label: "About", sub: "what this is" },
 ];
@@ -47,6 +49,7 @@ export function SettingsPage() {
           {section === "general" && <GeneralSection />}
           {section === "sync" && <SyncSection />}
           {section === "trackers" && <TrackersSection />}
+          {section === "addons" && <AddonsSection />}
           {section === "data" && <DataSection />}
           {section === "about" && <AboutSection />}
         </div>

@@ -657,6 +657,36 @@ pub fn check_mpv(state: S<'_>) -> Result<String, String> {
     crate::mpv::verify_mpv(&mpv_path)
 }
 
+// ---------- stremio addons ----------
+
+/// Fetches one JSON document of the Stremio addon protocol. Done natively so
+/// the webview keeps its strict CSP; https only, with a size cap.
+#[tauri::command]
+pub async fn addon_get(url: String) -> Result<serde_json::Value, String> {
+    const MAX_JSON_BYTES: usize = 8 * 1024 * 1024;
+    let parsed = url::Url::parse(&url).map_err(|e| format!("invalid addon url: {e}"))?;
+    if parsed.scheme() != "https" {
+        return Err("addon urls must use https".into());
+    }
+    let client = crate::images::http_client().ok_or("http client unavailable")?;
+    let resp = client
+        .get(parsed)
+        .send()
+        .await
+        .map_err(|e| format!("addon request failed: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("addon answered {}", resp.status()));
+    }
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("addon request failed: {e}"))?;
+    if bytes.len() > MAX_JSON_BYTES {
+        return Err("addon response is too large".into());
+    }
+    serde_json::from_slice(&bytes).map_err(|e| format!("addon sent invalid json: {e}"))
+}
+
 // ---------- settings ----------
 
 #[tauri::command]

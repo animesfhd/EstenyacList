@@ -253,6 +253,7 @@ export interface AppSettings {
   audioLang?: string;
   subLang?: string;
   timeZone?: string;
+  addonUrls?: string[];
 }
 
 export const STATUSES = ["CURRENT", "COMPLETED", "PAUSED", "DROPPED", "PLANNING"] as const;

@@ -367,6 +367,31 @@ async fn release_current(engine: &TorrentEngine, delete_files: bool) {
     }
 }
 
+/// A direct http(s) stream (Stremio addons): mpv plays the url itself, so no
+/// torrent is started and the previous one is dropped.
+async fn open_direct(
+    app_state: &Arc<AppState>,
+    source: &str,
+    title: Option<String>,
+) -> Result<StreamTarget, String> {
+    let url = url::Url::parse(source).map_err(|e| format!("invalid stream url: {e}"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("only http(s) streams can be played directly".into());
+    }
+    let engine = app_state.engine.lock().await.clone();
+    if let Some(engine) = engine {
+        release_current(&engine, false).await;
+    }
+    Ok(StreamTarget {
+        url: url.to_string(),
+        filename: title.clone().unwrap_or_else(|| "stream".into()),
+        title,
+        size: None,
+        infohash: String::new(),
+        file_index: 0,
+    })
+}
+
 #[tauri::command]
 pub async fn player_open(
     app: AppHandle,
@@ -375,45 +400,51 @@ pub async fn player_open(
     title: Option<String>,
     entry_id: Option<i64>,
     episode: Option<i64>,
+    direct: Option<bool>,
 ) -> Result<(), String> {
     let app_state = state.inner().clone();
     let head: String = source.trim().chars().take(90).collect();
     log::info!(
         "player_open: source {head}…, title {title:?}, entry {entry_id:?}, ep {episode:?}"
     );
-    let engine = ensure_engine(&app_state).await?;
-    let (opts, storage_mode) = storage_opts(&app_state);
-    log::info!("player_open: engine ready, storage mode {storage_mode}");
-    let (target, handle) = resolve_stream(
-        &engine,
-        source.trim(),
-        opts,
-        storage_mode,
-        title.clone(),
-        episode,
-    )
-    .await?;
+    let target = if direct.unwrap_or(false) {
+        open_direct(&app_state, source.trim(), title.clone()).await?
+    } else {
+        let engine = ensure_engine(&app_state).await?;
+        let (opts, storage_mode) = storage_opts(&app_state);
+        log::info!("player_open: engine ready, storage mode {storage_mode}");
+        let (target, handle) = resolve_stream(
+            &engine,
+            source.trim(),
+            opts,
+            storage_mode,
+            title.clone(),
+            episode,
+        )
+        .await?;
 
-    // remember what is playing (and forget the previous stream)
-    {
-        let mut current = engine.current.lock().await;
-        if let Some(prev) = current.take() {
-            if prev.infohash != target.infohash {
-                let _ = engine
-                    .session
-                    .delete(
-                        TorrentIdOrHash::Hash(prev.handle.info_hash()),
-                        false,
-                    )
-                    .await;
+        // remember what is playing (and forget the previous stream)
+        {
+            let mut current = engine.current.lock().await;
+            if let Some(prev) = current.take() {
+                if prev.infohash != target.infohash {
+                    let _ = engine
+                        .session
+                        .delete(
+                            TorrentIdOrHash::Hash(prev.handle.info_hash()),
+                            false,
+                        )
+                        .await;
+                }
             }
+            *current = Some(ActiveStream {
+                infohash: target.infohash.clone(),
+                handle: handle.clone(),
+            });
         }
-        *current = Some(ActiveStream {
-            infohash: target.infohash.clone(),
-            handle: handle.clone(),
-        });
-    }
-    spawn_stream_monitor(app.clone(), target.infohash.clone());
+        spawn_stream_monitor(app.clone(), target.infohash.clone());
+        target
+    };
 
     // built-in player when libmpv is present; external mpv.exe plays the same
     // stream URL otherwise (no webtorrent-hook needed anymore)
@@ -466,7 +497,10 @@ pub async fn player_open(
             ) {
                 // nothing can play this stream — stop it instead of leaving a
                 // torrent downloading in the background with no player
-                release_current(&engine, false).await;
+                let engine = app_state.engine.lock().await.clone();
+                if let Some(engine) = engine {
+                    release_current(&engine, false).await;
+                }
                 return Err(e);
             }
             log::info!("player_open: external mpv launched");
