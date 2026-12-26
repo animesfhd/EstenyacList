@@ -16,6 +16,9 @@ export function Cover({
 }) {
   const requestImage = useStore((s) => s.requestImage);
   const dataUrl = useStore((s) => s.images[anilistId]);
+  // no cached file (e.g. a title that is not on a list yet)
+  const [cacheMiss, setCacheMiss] = useState(false);
+  // the remote image itself failed to load
   const [errored, setErrored] = useState(false);
   const [visible, setVisible] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -40,12 +43,12 @@ export function Cover({
   }, []);
 
   useEffect(() => {
-    if (visible && !dataUrl && !errored) {
+    if (visible && !dataUrl && !cacheMiss) {
       requestImage(anilistId).then((d) => {
-        if (!d) setErrored(true);
+        if (!d) setCacheMiss(true);
       });
     }
-  }, [visible, anilistId, dataUrl, errored, requestImage]);
+  }, [visible, anilistId, dataUrl, cacheMiss, requestImage]);
 
   return (
     <div ref={ref} className={className}>
