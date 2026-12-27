@@ -12,15 +12,13 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "../lib/api";
 import type { TrackInfo } from "../lib/types";
 import { useStore } from "../store";
-import { Dropdown } from "./Dropdown";
+import { DISMISS_MENUS, Dropdown } from "./Dropdown";
 import { IconBtn } from "./ui";
-
-// menu width (264px) plus its window margin and a small gap to the video
-const TRACK_MENU_INSET = 280;
 
 function trackName(track: TrackInfo): string {
   const title = track.title?.trim();
@@ -214,11 +212,13 @@ export function PlayerBar() {
     };
   }, []);
 
-  // the video surface must take its space back if playback stops while the
-  // track menu is open (the menu unmounts without closing in that case)
+  // the native video window swallows clicks, so it reports them for menus
   useEffect(() => {
-    if (!player.active) void api.playerSetSideInset(0).catch(() => {});
-  }, [player.active]);
+    const un = listen("player-video-click", () => {
+      window.dispatchEvent(new Event(DISMISS_MENUS));
+    });
+    return () => void un.then((f) => f()).catch(() => {});
+  }, []);
 
   // closing the player while fullscreen would leave the window with no
   // visible controls at all, so restore it when playback ends
@@ -417,11 +417,7 @@ export function PlayerBar() {
         <Dropdown
           align="window"
           className="max-h-[calc(100vh-68px)] w-[264px] overflow-y-auto"
-          onOpenChange={(open) => {
-            void api
-              .playerSetSideInset(open ? TRACK_MENU_INSET : 0)
-              .catch(() => {});
-          }}
+          onRectChange={(rect) => void api.playerSetCutout(rect).catch(() => {})}
           trigger={
             <IconBtn
               title="Audio and subtitle tracks"

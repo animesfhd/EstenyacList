@@ -7,19 +7,22 @@
 //! leaving a bottom strip for the in-app control bar.
 
 use std::ffi::{c_char, c_double, c_int, c_void, CStr, CString};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use serde_json::json;
 use tauri::Emitter;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::{GetStockObject, BLACK_BRUSH};
+use windows_sys::Win32::Graphics::Gdi::{
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, GetStockObject, SetWindowRgn,
+    BLACK_BRUSH, RGN_DIFF,
+};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, FindWindowExW, GetCursorPos, GetParent, IsWindowVisible,
     KillTimer, LoadCursorW, MoveWindow, RegisterClassW, SetCursor, SetTimer, SetWindowPos,
-    ShowWindow, WindowFromPoint, IDC_ARROW, WM_MOUSEMOVE, WM_SETCURSOR, WM_TIMER, WNDCLASSW,
+    ShowWindow, WindowFromPoint, IDC_ARROW, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_SETCURSOR, WM_TIMER, WNDCLASSW,
     WS_CHILD, WS_VISIBLE,
 };
 
@@ -315,6 +318,9 @@ fn stop_cursor_watch(hwnd: isize) {
     }
 }
 
+/// Lets the window procedure tell the frontend about clicks on the video.
+static VIDEO_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+
 unsafe extern "system" fn video_wndproc(
     hwnd: HWND,
     msg: u32,
@@ -334,6 +340,12 @@ unsafe extern "system" fn video_wndproc(
                 }
             }
             DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_LBUTTONDOWN => {
+            if let Some(app) = VIDEO_APP.get() {
+                app.emit("player-video-click", ()).ok();
+            }
+            0
         }
         WM_SETCURSOR => {
             // keep the pointer hidden until the watcher notices movement
@@ -544,6 +556,7 @@ impl EmbeddedPlayer {
         if let Some(p) = guard.as_ref() {
             return Ok(p.clone());
         }
+        let _ = VIDEO_APP.set(app.clone());
         let Some(lib) = load_lib(None) else {
             return Err("libmpv-2.dll not found".into());
         };
@@ -751,10 +764,49 @@ impl EmbeddedPlayer {
         }
     }
 
+    /// Clips the open menu's rectangle out of the video window, or restores the
+    /// full window when no menu is open.
+    fn apply_cutout(&self, scale: f64, w: i32, h: i32) {
+        static CLIPPED: AtomicBool = AtomicBool::new(false);
+        let cutout = CUTOUT.lock().ok().and_then(|c| *c);
+        let hwnd = self.hwnd as HWND;
+        let Some(c) = cutout else {
+            if CLIPPED.swap(false, Ordering::Relaxed) {
+                unsafe { SetWindowRgn(hwnd, 0, 1) };
+            }
+            return;
+        };
+        let px = |v: f64| (v * scale).round() as i32;
+        let round = px(8.0);
+        unsafe {
+            let region = CreateRectRgn(0, 0, w, h);
+            // the right and bottom edges of a rounded region are exclusive
+            let menu = CreateRoundRectRgn(
+                px(c.x),
+                px(c.y),
+                px(c.x + c.width) + 1,
+                px(c.y + c.height) + 1,
+                round,
+                round,
+            );
+            CombineRgn(region, region, menu, RGN_DIFF);
+            DeleteObject(menu);
+            // the system owns the region once this succeeds
+            if SetWindowRgn(hwnd, region, 1) == 0 {
+                DeleteObject(region);
+            } else {
+                CLIPPED.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+
     /// Stops playback and hides the overlay. The mpv instance stays alive for
     /// the next load().
     pub fn stop_and_hide(&self) {
-        SIDE_INSET_CSS.store(0, Ordering::Relaxed);
+        if let Ok(mut c) = CUTOUT.lock() {
+            *c = None;
+        }
+        self.apply_cutout(1.0, 0, 0);
         let _ = self.command(&["stop"]);
         stop_cursor_watch(self.hwnd);
         unsafe {
@@ -991,26 +1043,38 @@ fn spawn_event_thread(
     });
 }
 
-/// Width, in CSS px, that the video window leaves free on the right so an HTML
-/// menu opened from the control bar is not painted behind it.
-static SIDE_INSET_CSS: AtomicU32 = AtomicU32::new(0);
+/// Rectangle, in CSS px, of the HTML menu opened from the control bar.
+#[derive(serde::Deserialize, Clone, Copy)]
+pub struct Cutout {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
 
-pub fn set_side_inset(window: &tauri::WebviewWindow, css_px: f64) {
-    SIDE_INSET_CSS.store(css_px.max(0.0).round() as u32, Ordering::Relaxed);
+/// The menu would be painted behind the video window, so its rectangle is cut
+/// out of the video while it is open.
+static CUTOUT: Mutex<Option<Cutout>> = Mutex::new(None);
+
+pub fn set_cutout(window: &tauri::WebviewWindow, rect: Option<Cutout>) {
+    if let Ok(mut c) = CUTOUT.lock() {
+        *c = rect;
+    }
     layout_for_window(window);
 }
 
 /// Repositions the overlay to cover the whole window client area minus the
-/// bottom control bar (h-14 = 56 CSS px, scaled) and the side strip currently
-/// reserved for an open menu. Also re-asserts the video window's z-order above
+/// bottom control bar (h-14 = 56 CSS px, scaled) and the menu currently open
+/// over it. Also re-asserts the video window's z-order above
 /// the WebView2 sibling.
 pub fn layout_for_window(window: &tauri::WebviewWindow) {
     let Some(player) = current_player() else { return };
     let scale = window.scale_factor().unwrap_or(1.0);
     let Ok(size) = window.inner_size() else { return };
     let bar = (56.0 * scale).round() as i32;
-    let inset = (SIDE_INSET_CSS.load(Ordering::Relaxed) as f64 * scale).round() as i32;
-    player.set_area(0, 0, size.width as i32 - inset, size.height as i32 - bar);
+    let (w, h) = (size.width as i32, size.height as i32 - bar);
+    player.set_area(0, 0, w, h);
+    player.apply_cutout(scale, w, h);
     if let Ok(h) = window.hwnd() {
         lower_webview_below(h.0 as isize, player.hwnd);
     }

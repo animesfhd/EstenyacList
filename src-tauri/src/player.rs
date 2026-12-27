@@ -680,11 +680,11 @@ pub fn player_set_audio_track(id: Option<i64>) -> Result<Vec<crate::mpv_embed::T
 }
 
 /// The track menu is HTML, so it would render underneath the native video
-/// window. Free up a strip on the right while it is open.
+/// window. Cut its rectangle out of the video while it is open.
 #[tauri::command]
-pub fn player_set_side_inset(app: tauri::AppHandle, px: f64) {
+pub fn player_set_cutout(app: tauri::AppHandle, rect: Option<crate::mpv_embed::Cutout>) {
     if let Some(win) = app.get_webview_window("main") {
-        crate::mpv_embed::set_side_inset(&win, px);
+        crate::mpv_embed::set_cutout(&win, rect);
     }
 }
 

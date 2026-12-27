@@ -1,31 +1,46 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+export interface MenuRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/// Closes any open menu. Used for clicks the webview cannot see.
+export const DISMISS_MENUS = "dismiss-menus";
+
 export function Dropdown({
   trigger,
   children,
   align = "right",
   className = "",
-  onOpenChange,
+  onRectChange,
 }: {
   trigger: React.ReactNode;
   children: (close: () => void) => React.ReactNode;
   /** "window" pins the menu to the window's right margin instead of the trigger. */
   align?: "left" | "right" | "window";
   className?: string;
-  onOpenChange?: (open: boolean) => void;
+  /** Where the menu sits in the window, or null once it closes. */
+  onRectChange?: (rect: MenuRect | null) => void;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left?: number; right?: number } | null>(null);
-  const openChange = useRef(onOpenChange);
-  openChange.current = onOpenChange;
+  const rectChange = useRef(onRectChange);
+  rectChange.current = onRectChange;
 
   useEffect(() => {
     if (!open) return;
-    openChange.current?.(true);
-    return () => openChange.current?.(false);
+    const close = () => setOpen(false);
+    window.addEventListener(DISMISS_MENUS, close);
+    return () => {
+      window.removeEventListener(DISMISS_MENUS, close);
+      rectChange.current?.(null);
+    };
   }, [open]);
 
   useLayoutEffect(() => {
@@ -59,6 +74,23 @@ export function Dropdown({
     const desired =
       r.bottom + 4 + h > window.innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4;
     setPos((p) => (p && p.top === desired ? p : { ...p!, top: desired }));
+  }, [open, pos]);
+
+  // offset* ignores the opening animation, unlike getBoundingClientRect
+  useEffect(() => {
+    const el = menuRef.current;
+    if (!open || !pos || !el) return;
+    const report = () =>
+      rectChange.current?.({
+        x: el.offsetLeft,
+        y: el.offsetTop,
+        width: el.offsetWidth,
+        height: el.offsetHeight,
+      });
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [open, pos]);
 
   return (
