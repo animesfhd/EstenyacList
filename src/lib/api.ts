@@ -4,6 +4,7 @@ import type {
   BackupInfo,
   CustomList,
   EntryView,
+  ExternalSubtitle,
   GapRow,
   ImportReport,
   MediaSummary,
@@ -121,7 +122,9 @@ export const api = {
     entryId?: number | null,
     episode?: number | null,
     direct = false,
-  ) => invoke<void>("player_open", { source, title, entryId, episode, direct }),
+    subtitles?: ExternalSubtitle[],
+  ) =>
+    invoke<void>("player_open", { source, title, entryId, episode, direct, subtitles }),
   playerAvailable: () => invoke<boolean>("player_available"),
   playerTogglePause: () => invoke<void>("player_toggle_pause"),
   playerSetPaused: (paused: boolean) =>

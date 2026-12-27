@@ -4,6 +4,7 @@ import type {
   AppSettings,
   CustomList,
   EntryView,
+  ExternalSubtitle,
   GapRow,
   ImportReport,
   NekoFilters,
@@ -171,6 +172,7 @@ interface AppState {
     entryId?: number | null,
     episode?: number | null,
     direct?: boolean,
+    subtitles?: ExternalSubtitle[],
   ) => Promise<boolean>;
   playerStop: () => Promise<void>;
 }
@@ -702,7 +704,7 @@ export const useStore = create<AppState>((set, get) => ({
   patchPlayer: (patch) => {
     set((s) => ({ player: { ...s.player, ...patch } }));
   },
-  playerPlay: async (source, title, entryId, episode, direct) => {
+  playerPlay: async (source, title, entryId, episode, direct, subtitles) => {
     set((s) => ({
       player: {
         ...s.player,
@@ -715,7 +717,14 @@ export const useStore = create<AppState>((set, get) => ({
       },
     }));
     try {
-      await api.playerOpen(source, title ?? null, entryId ?? null, episode ?? null, direct);
+      await api.playerOpen(
+        source,
+        title ?? null,
+        entryId ?? null,
+        episode ?? null,
+        direct,
+        subtitles,
+      );
       set((s) => ({ player: { ...s.player, resolving: false } }));
       return true;
     } catch (e) {

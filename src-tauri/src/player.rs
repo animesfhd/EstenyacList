@@ -3,6 +3,7 @@
 //! endpoint; mpv — in-process via libmpv when available, external mpv.exe
 //! otherwise — plays that stream. No more webtorrent-mpv-hook dependency.
 
+use crate::mpv_embed::ExternalSubtitle;
 use crate::scheduler::AppState;
 use librqbit::api::{Api, TorrentIdOrHash};
 use librqbit::http_api::HttpApi;
@@ -367,6 +368,24 @@ async fn release_current(engine: &TorrentEngine, delete_files: bool) {
     }
 }
 
+/// Keeps http(s) subtitle files only, the preferred language first.
+fn order_subtitles(mut subs: Vec<ExternalSubtitle>, sub_lang: &str) -> Vec<ExternalSubtitle> {
+    subs.retain(|s| s.url.starts_with("https://") || s.url.starts_with("http://"));
+    let prefs: Vec<String> = sub_lang
+        .split(',')
+        .map(|l| l.trim().to_lowercase())
+        .filter(|l| !l.is_empty())
+        .collect();
+    subs.sort_by_key(|s| {
+        let lang = s.lang.to_lowercase();
+        prefs
+            .iter()
+            .position(|p| lang.starts_with(p.as_str()))
+            .unwrap_or(prefs.len())
+    });
+    subs
+}
+
 /// A direct http(s) stream (Stremio addons): mpv plays the url itself, so no
 /// torrent is started and the previous one is dropped.
 async fn open_direct(
@@ -401,6 +420,7 @@ pub async fn player_open(
     entry_id: Option<i64>,
     episode: Option<i64>,
     direct: Option<bool>,
+    subtitles: Option<Vec<ExternalSubtitle>>,
 ) -> Result<(), String> {
     let app_state = state.inner().clone();
     let head: String = source.trim().chars().take(90).collect();
@@ -464,6 +484,8 @@ pub async fn player_open(
         .settings_get("sub_lang")
         .and_then(|v| v.as_str().map(|s| s.to_string()))
         .unwrap_or_default();
+    let subtitles = order_subtitles(subtitles.unwrap_or_default(), &sub_lang);
+    let subtitles_for_open = subtitles.clone();
     let audio_for_open = audio_lang.clone();
     let sub_for_open = sub_lang.clone();
     let embedded = tauri::async_runtime::spawn_blocking(move || {
@@ -475,6 +497,7 @@ pub async fn player_open(
             episode,
             audio_for_open,
             sub_for_open,
+            subtitles_for_open,
         )
     })
     .await
@@ -494,6 +517,7 @@ pub async fn player_open(
                 episode,
                 &audio_lang,
                 &sub_lang,
+                &subtitles,
             ) {
                 // nothing can play this stream — stop it instead of leaving a
                 // torrent downloading in the background with no player
@@ -534,6 +558,7 @@ fn open_embedded(
     episode: Option<i64>,
     audio_lang: String,
     sub_lang: String,
+    subtitles: Vec<ExternalSubtitle>,
 ) -> Result<(), String> {
     let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
     let url = url.to_string();
@@ -561,7 +586,7 @@ fn open_embedded(
                 return Err("embedded player open cancelled".into());
             }
             player.apply_track_prefs(&audio_lang, &sub_lang);
-            player.load(&url, title, entry_id, episode)?;
+            player.load(&url, title, entry_id, episode, subtitles)?;
             crate::mpv_embed::layout_for_window(&window);
             Ok(())
         })();
@@ -590,6 +615,7 @@ fn open_external(
     episode: Option<i64>,
     audio_lang: &str,
     sub_lang: &str,
+    subtitles: &[ExternalSubtitle],
 ) -> Result<(), String> {
     let mpv_path = app_state
         .db
@@ -611,6 +637,7 @@ fn open_external(
     if !sub_lang.trim().is_empty() {
         args.push(format!("--slang={}", sub_lang.trim()));
     }
+    args.extend(subtitles.iter().map(|s| format!("--sub-file={}", s.url)));
     let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
     crate::mpv::open_magnet(url, &mpv_path, Some(&pipe), &arg_refs)?;
     let cancelled = crate::mpv::register_external(&pipe);

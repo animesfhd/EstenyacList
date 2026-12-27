@@ -1,4 +1,5 @@
 import { api } from "./api";
+import type { ExternalSubtitle } from "./types";
 
 /// Minimal client for the Stremio addon protocol (manifest, catalog search,
 /// meta and stream). Only streams with a direct http(s) url are used here.
@@ -31,6 +32,7 @@ export interface AddonEpisode {
 export interface AddonStream {
   url: string;
   label: string;
+  subtitles: ExternalSubtitle[];
 }
 
 /// Accepts stremio:// links and urls with or without /manifest.json.
@@ -142,12 +144,21 @@ export async function addonStreams(
   videoId: string,
 ): Promise<AddonStream[]> {
   const r = await api.addonGet<{
-    streams?: { url?: string; name?: string; title?: string; description?: string }[];
+    streams?: {
+      url?: string;
+      name?: string;
+      title?: string;
+      description?: string;
+      subtitles?: ExternalSubtitle[];
+    }[];
   }>(`${base}/stream/${type}/${encodeURIComponent(videoId)}.json`);
   return (r.streams ?? [])
     .filter((s) => /^https?:\/\//i.test(s.url ?? ""))
     .map((s, i) => ({
       url: s.url!,
+      subtitles: (s.subtitles ?? [])
+        .filter((t) => /^https?:\/\//i.test(t?.url ?? ""))
+        .map((t) => ({ url: t.url, lang: t.lang ?? "" })),
       label:
         [s.name, s.description ?? s.title].filter(Boolean).join(" · ").replace(/\s+/g, " ") ||
         `stream ${i + 1}`,

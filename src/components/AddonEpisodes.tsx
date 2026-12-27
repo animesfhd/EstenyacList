@@ -21,7 +21,7 @@ export function AddonEpisodes({
 }: {
   base: string;
   entry: EntryView;
-  onPlay: (url: string, episode: number | null) => Promise<void>;
+  onPlay: (stream: AddonStream, episode: number | null) => Promise<void>;
 }) {
   const toast = useStore((s) => s.toast);
   const [name, setName] = useState(base);
@@ -101,7 +101,7 @@ export function AddonEpisodes({
     const counts =
       ep.season === wantedSeason && (entry.total == null || ep.episode <= entry.total);
     try {
-      await onPlay(stream.url, counts ? ep.episode : null);
+      await onPlay(stream, counts ? ep.episode : null);
     } finally {
       setStarting(null);
     }

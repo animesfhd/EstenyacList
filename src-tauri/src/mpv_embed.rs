@@ -435,6 +435,15 @@ struct PlaybackCtx {
     title: Option<String>,
     entry_id: Option<i64>,
     episode: Option<i64>,
+    subtitles: Vec<ExternalSubtitle>,
+}
+
+/// Subtitle file served next to a direct stream.
+#[derive(Clone, serde::Deserialize)]
+pub struct ExternalSubtitle {
+    pub url: String,
+    #[serde(default)]
+    pub lang: String,
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -662,6 +671,31 @@ impl EmbeddedPlayer {
         }
     }
 
+    /// Adds the stream's own subtitle files and turns the first one on. Runs on
+    /// its own thread because mpv downloads each file before returning.
+    fn add_subtitles(self: Arc<Self>, subtitles: Vec<ExternalSubtitle>, app: tauri::AppHandle) {
+        let path = get_property_string(&self.lib, self.handle, "path");
+        std::thread::spawn(move || {
+            for (i, sub) in subtitles.iter().enumerate() {
+                // another file may have been opened while this one downloaded
+                if get_property_string(&self.lib, self.handle, "path") != path {
+                    return;
+                }
+                let flag = if i == 0 { "select" } else { "auto" };
+                // without a title mpv would name the track after the url
+                let title = if sub.lang.is_empty() {
+                    format!("Subtitle {}", i + 1)
+                } else {
+                    sub.lang.to_uppercase()
+                };
+                if let Err(e) = self.command(&["sub-add", &sub.url, flag, &title, &sub.lang]) {
+                    log::warn!("mpv: could not add a subtitle file: {e}");
+                }
+            }
+            app.emit("player-tracks", json!({ "tracks": self.tracks() })).ok();
+        });
+    }
+
     pub fn tracks(&self) -> Vec<TrackInfo> {
         read_tracks(&self.lib, self.handle)
     }
@@ -689,10 +723,11 @@ impl EmbeddedPlayer {
         title: Option<String>,
         entry_id: Option<i64>,
         episode: Option<i64>,
+        subtitles: Vec<ExternalSubtitle>,
     ) -> Result<(), String> {
         let prev = self.ctx.lock().ok().map(|mut ctx| {
             let prev = ctx.clone();
-            *ctx = PlaybackCtx { title, entry_id, episode };
+            *ctx = PlaybackCtx { title, entry_id, episode, subtitles };
             prev
         });
         log::info!("mpv: loadfile {url}");
@@ -1000,6 +1035,11 @@ fn spawn_event_thread(
                         json!({ "tracks": read_tracks(&lib, handle) }),
                     )
                     .ok();
+                    if !c.subtitles.is_empty() {
+                        if let Some(player) = current_player() {
+                            player.add_subtitles(c.subtitles, app.clone());
+                        }
+                    }
                 }
                 MPV_EVENT_END_FILE => {
                     log::info!("mpv: end-file (reason {}, error {})", {

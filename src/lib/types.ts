@@ -220,6 +220,12 @@ export interface BackupInfo {
 
 export type ViewMode = "list" | "grid";
 
+/** Subtitle file served next to a direct stream. */
+export interface ExternalSubtitle {
+  url: string;
+  lang?: string;
+}
+
 export interface TrackInfo {
   id: number;
   type: "audio" | "sub" | string;

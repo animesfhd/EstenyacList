@@ -9,6 +9,7 @@ import {
 } from "../lib/types";
 import type { EntryView, NekoGroup, ReleaseRow } from "../lib/types";
 import { useStore } from "../store";
+import type { AddonStream } from "../lib/addons";
 import { AddonEpisodes } from "./AddonEpisodes";
 import { ChipsInput } from "./ChipsInput";
 import { Cover } from "./Cover";
@@ -258,10 +259,17 @@ export function DetailSheet() {
     if (ok) closeSheet();
   };
 
-  const playDirect = async (url: string, episode: number | null) => {
+  const playDirect = async (stream: AddonStream, episode: number | null) => {
     const ok = await useStore
       .getState()
-      .playerPlay(url, entry?.title ?? null, entry?.id ?? null, episode, true);
+      .playerPlay(
+        stream.url,
+        entry?.title ?? null,
+        entry?.id ?? null,
+        episode,
+        true,
+        stream.subtitles,
+      );
     if (ok) closeSheet();
   };
 
