@@ -196,6 +196,8 @@ export default function App() {
 
     on("player-error", (e) => {
       const p = e.payload as { message?: string };
+      // the toast would stay hidden behind the black video window
+      void useStore.getState().playerStop();
       useStore.getState().toast(p.message ?? "playback failed", "error");
     });
 
