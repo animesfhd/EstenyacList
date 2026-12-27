@@ -82,6 +82,7 @@ Nyaa and nekoBT configuration, saved title filters, quality preferences, fansub 
 - Embedded rqbit torrent engine. The built-in player uses libmpv loaded from `libmpv-2.dll`, with external `mpv.exe` as a fallback.
 - Streaming from RAM or disk, with an optional delete-after-watch mode.
 - Watch queue with drag-to-reorder and optional auto-advance after each episode.
+- Stremio addons: paste an addon link in Settings and watch its direct streams from the details panel. Nothing is added by default.
 - Progress is updated automatically when an episode finishes.
 - Statistics page with watch time, completion, activity heatmap, score histogram, and format breakdown.
 - MAL-compatible XML import and export for anime and manga, plus rolling monthly backups stored next to the database.
@@ -157,6 +158,10 @@ Releases are built on GitHub Actions with the manual `Release` workflow in [.git
 The repository owner starts the workflow from the Actions tab. It is not triggered by pushes or tags. To release a new version, bump the version in all three files, commit and push, then run the workflow from `main`. If a release fails, delete the tag and release before retrying.
 
 Release builds are not bit-for-bit reproducible. Building the same commit twice can produce different executables and installer hashes. Use the checksums attached to the release itself when verifying downloads, not a locally rebuilt binary.
+
+## Credits
+
+- Stremio addon support contributed by [AnimesFHD](https://animesfhd.org).
 
 ## Licensing
 
